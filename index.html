@@ -1,0 +1,1742 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>صقور العلم - منصة مستر ناصر رحيم</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;700;800;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            font-family: 'Cairo', sans-serif;
+        }
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #091224;
+        }
+        #game-canvas {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            display: block;
+            z-index: 1;
+        }
+        #ui-layer {
+            position: fixed;
+            inset: 0;
+            z-index: 10;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+        .interactive {
+            pointer-events: auto;
+        }
+        @keyframes damageFlash {
+            0% { background-color: rgba(239, 68, 68, 0.65); }
+            100% { background-color: rgba(239, 68, 68, 0); }
+        }
+        .flash-red {
+            animation: damageFlash 0.55s ease-out forwards;
+        }
+        @keyframes pulseGlow {
+            0%, 100% { transform: scale(1); box-shadow: 0 0 20px rgba(16, 185, 129, 0.5); }
+            50% { transform: scale(1.03); box-shadow: 0 0 35px rgba(16, 185, 129, 0.85); }
+        }
+        .portal-alert {
+            animation: pulseGlow 1.5s infinite;
+        }
+        /* تأثير اهتزاز الشاشة عند الإصابة */
+        @keyframes screenShake {
+            0%, 100% { transform: translate(0, 0); }
+            20% { transform: translate(-10px, 8px); }
+            40% { transform: translate(10px, -8px); }
+            60% { transform: translate(-8px, -6px); }
+            80% { transform: translate(8px, 6px); }
+        }
+        .shake-active {
+            animation: screenShake 0.45s ease-in-out;
+        }
+        .glass-panel {
+            background: rgba(11, 22, 44, 0.84);
+            backdrop-filter: blur(10px);
+            border: 1.5px solid rgba(56, 189, 248, 0.35);
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- منطقة الرسم ثلاثي الأبعاد -->
+    <canvas id="game-canvas"></canvas>
+
+    <!-- طبقة وميض الإصابة الحمراء -->
+    <div id="damage-overlay" class="fixed inset-0 pointer-events-none z-20"></div>
+
+    <!-- واجهة المستخدم العلوية والسفلية -->
+    <div id="ui-layer" class="p-3 sm:p-5">
+        <!-- الشريط العلوي (HUD) -->
+        <div id="hud-bar" class="hidden flex-wrap items-center justify-between gap-2 w-full max-w-7xl mx-auto">
+            <!-- الهوية والقلوب -->
+            <div class="flex items-center gap-2 sm:gap-3 glass-panel px-3.5 py-2 rounded-2xl">
+                <div class="bg-amber-400 text-slate-950 font-black px-2.5 py-1 rounded-xl text-xs sm:text-sm shadow">
+                    منصة مستر ناصر رحيم
+                </div>
+                <div id="hearts-display" class="flex items-center gap-1 text-lg sm:text-xl" title="نقاط الحياة">
+                    <span>❤️</span><span>❤️</span><span>❤️</span>
+                </div>
+            </div>
+
+            <!-- مؤشر الأهداف والنقاط -->
+            <div class="flex items-center gap-3 glass-panel px-4 py-2 rounded-2xl text-white">
+                <div class="flex items-center gap-1.5 text-xs sm:text-sm font-extrabold text-sky-300">
+                    <i class="fa-solid fa-crosshairs text-rose-400"></i>
+                    <span>الأهداف المدمرة:</span>
+                    <span id="target-counter" class="text-amber-300 text-base font-black">0 / 6</span>
+                </div>
+                <div class="h-4 w-px bg-slate-600"></div>
+                <div class="flex items-center gap-1.5 text-xs sm:text-sm font-extrabold text-emerald-300">
+                    <i class="fa-solid fa-star text-amber-400"></i>
+                    <span>النقاط:</span>
+                    <span id="score-counter" class="text-white text-base font-black">0</span>
+                </div>
+            </div>
+
+            <!-- أزرار الكاميرا والصوت -->
+            <div class="flex items-center gap-2 interactive">
+                <button id="btn-camera" onclick="toggleCameraMode()" class="glass-panel hover:bg-sky-900/80 text-white px-3 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 transition active:scale-95">
+                    <i class="fa-solid fa-video text-sky-400"></i>
+                    <span id="camera-label">زاوية القمرة</span>
+                </button>
+                <button id="btn-sound" onclick="toggleSound()" class="glass-panel hover:bg-sky-900/80 text-white w-10 h-10 rounded-xl flex items-center justify-center transition active:scale-95" title="تبديل الصوت">
+                    <i id="sound-icon" class="fa-solid fa-volume-high text-amber-400"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- شريط الحالة والتوجيهات في المنتصف -->
+        <div id="status-banner" class="hidden mx-auto my-2 px-5 py-2 rounded-full glass-panel text-amber-300 font-black text-sm sm:text-base text-center shadow-lg transition-all">
+            جاري الاقتراب من منظومة الدفاع الجوي...
+        </div>
+
+        <!-- نافذة السؤال التفاعلية (تظهر عند الاقتراب من كل هدف دون حجب الطائرة والهدف) -->
+        <div id="question-modal" class="hidden interactive w-full max-w-2xl mx-auto my-auto glass-panel rounded-3xl p-4 sm:p-6 text-white border-2 border-amber-400/70 shadow-2xl">
+            <div class="flex items-center justify-between mb-2">
+                <span id="q-target-badge" class="bg-rose-600 text-white text-xs font-black px-3 py-1 rounded-full">
+                    <i class="fa-solid fa-jet-fighter-up ml-1"></i> اشتباك مع الهدف 1 / 6
+                </span>
+                <span class="text-xs font-bold text-sky-300">أجب بدقة لإطلاق الصاروخ الموجه!</span>
+            </div>
+            <h2 id="question-text" class="text-base sm:text-xl font-black text-amber-200 mb-4 leading-relaxed">
+                نص السؤال يظهر هنا...
+            </h2>
+            <div id="options-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <!-- أزرار الخيارات -->
+            </div>
+        </div>
+
+        <!-- تلميح التحكم السفلي -->
+        <div id="controls-hint" class="hidden mx-auto glass-panel px-4 py-1.5 rounded-full text-slate-200 text-xs font-bold flex items-center gap-3">
+            <span><i class="fa-solid fa-gamepad text-amber-400 ml-1"></i> التحكم بالطائرة:</span>
+            <span class="text-sky-300">الأسهم أو WASD</span>
+            <span class="text-slate-500">|</span>
+            <span class="text-emerald-300">السحب بالإصبع على الشاشة</span>
+        </div>
+    </div>
+
+    <!-- شاشة البداية (Start Overlay) -->
+    <div id="start-screen" class="fixed inset-0 z-30 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
+        <div class="glass-panel max-w-xl w-full rounded-3xl p-6 sm:p-8 text-center text-white border-2 border-amber-400/60">
+            <div class="inline-block bg-amber-400 text-slate-950 font-black px-4 py-1 rounded-full text-xs sm:text-sm mb-3 shadow">
+                منصة مستر ناصر رحيم • علوم الصف السادس الابتدائي
+            </div>
+            <h1 class="text-3xl sm:text-5xl font-black text-transparent bg-clip-text bg-gradient-to-l from-amber-300 via-white to-sky-300 mb-3">
+                صقور العلم 3D
+            </h1>
+            <p class="text-slate-200 text-sm sm:text-base font-semibold leading-relaxed mb-5">
+                قُد المقاتلة الحربية مع البطلة الطيّارة! اخترق أراضي العدو ودمّر <span class="text-amber-300 font-black">5 منصات دفاع جوي</span> ثم <span class="text-rose-400 font-black">القاعدة الجوية الرئيسية</span> وطائراتها عبر الإجابة الصحيحة عن أسئلة العلوم، ثم عُد إلى الوطن عبر الحلقة الخضراء!
+            </p>
+            <div class="grid grid-cols-3 gap-2 text-xs font-bold bg-slate-900/70 p-3 rounded-2xl mb-6 border border-slate-700">
+                <div class="text-sky-300"><i class="fa-solid fa-person-military-rifle text-lg block mb-1 text-amber-400"></i>بطلة القمرة وبندقيتها</div>
+                <div class="text-rose-300"><i class="fa-solid fa-missile text-lg block mb-1 text-rose-500"></i>صواريخ موجهة وانفجارات</div>
+                <div class="text-emerald-300"><i class="fa-solid fa-ring text-lg block mb-1 text-emerald-400"></i>بوابة العودة للوطن</div>
+            </div>
+            <button onclick="startMission()" class="w-full py-4 rounded-2xl bg-gradient-to-l from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-lg sm:text-xl shadow-xl transition transform hover:scale-[1.02] active:scale-95 flex items-center justify-center gap-2">
+                <i class="fa-solid fa-plane-departure"></i>
+                <span>ابدأ المهمة الآن (صعود الطيّارة والإقلاع)</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- شاشة النهاية (الفوز أو الخسارة) -->
+    <div id="end-screen" class="hidden fixed inset-0 z-30 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+        <div class="glass-panel max-w-lg w-full rounded-3xl p-6 sm:p-8 text-center text-white border-2 border-emerald-400/60">
+            <div id="end-icon" class="text-6xl mb-3">🏆</div>
+            <h2 id="end-title" class="text-2xl sm:text-4xl font-black text-amber-300 mb-2">
+                تمت المهمة بنجاح!
+            </h2>
+            <p id="end-subtitle" class="text-slate-200 text-sm sm:text-base font-bold mb-5 leading-relaxed">
+                لقد دمرتِ جميع منظومات الدفاع الجوي وقاعدة العدو وعدتِ سالمة إلى أرض الوطن!
+            </p>
+            <div class="bg-slate-900/80 rounded-2xl p-4 mb-6 border border-slate-700 flex justify-around">
+                <div>
+                    <div class="text-xs text-slate-400 font-bold">الأهداف المدمرة</div>
+                    <div id="end-targets" class="text-2xl font-black text-emerald-400">6 / 6</div>
+                </div>
+                <div class="w-px bg-slate-700"></div>
+                <div>
+                    <div class="text-xs text-slate-400 font-bold">مجموع النقاط</div>
+                    <div id="end-score" class="text-2xl font-black text-amber-300">600</div>
+                </div>
+            </div>
+            <button onclick="resetAndReplay()" class="w-full py-3.5 rounded-2xl bg-gradient-to-l from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black text-lg shadow-lg transition transform hover:scale-[1.02] active:scale-95 flex items-center justify-center gap-2">
+                <i class="fa-solid fa-rotate-right"></i>
+                <span>مهمة جديدة (أسئلة عشوائية جديدة)</span>
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // =========================================================================
+        // 1. بنك الأسئلة (12 سؤالاً دقيقاً من صفحتي 44 و 45 من الملف المرفق)
+        // =========================================================================
+        const FULL_QUESTION_BANK = [
+            {
+                q: "ما الغاز الموجود في الهواء الجوي وتستفيد منه الحيوانات والإنسان في عملية التنفس؟",
+                options: ["غاز الأكسجين", "غاز ثاني أكسيد الكربون", "بخار الماء", "غاز النيتروجين"],
+                correct: 0
+            },
+            {
+                q: "تصنع النباتات غذاءها بنفسها وتعتمد في ذلك على غاز ................... الذي ينتج عن تنفس الإنسان والحيوان.",
+                options: ["الأكسجين", "ثاني أكسيد الكربون", "الهيدروجين", "الأوزون"],
+                correct: 1
+            },
+            {
+                q: "يرتفع بخار الماء الناتج من التبخر والنتح إلى الغلاف الجوي فتتكون ................... ثم يسقط على هيئة أمطار.",
+                options: ["الرياح", "السحب", "الصخور", "الأملاح المعدنية"],
+                correct: 1
+            },
+            {
+                q: "ماذا يحدث إذا توقفت النباتات تماماً عن القيام بعملية النتح؟",
+                options: ["تزداد الأمطار بغزارة", "يقل بخار الماء في الجو فتقل السحب والأمطار", "يزداد الأكسجين في الهواء", "تتحول الصحراء إلى غابات"],
+                correct: 1
+            },
+            {
+                q: "ماذا يحدث إذا اختفت النباتات من البيئة ولم تعد تطلق غاز الأكسجين في الهواء؟",
+                options: ["يقل الأكسجين في الهواء وقد تختنق الكائنات الحية أو تموت", "تزداد أعداد آكلات العشب", "لا تتأثر الحيوانات إطلاقاً", "تزداد السحب والأمطار"],
+                correct: 0
+            },
+            {
+                q: "في السلسلة الغذائية الصحراوية (نبات صحراوي ← جرادة ← سحلية ← ثعبان ← صقر)، يُصنف النبات الصحراوي كـ ...................",
+                options: ["كائن مستهلك لاحم", "كائن منتج", "كائن مستهلك عشبي", "كائن محلل"],
+                correct: 1
+            },
+            {
+                q: "في السلسلة الغذائية الصحراوية، تُعد الجرادة التي تتغذى على النبات الصحراوي كائناً ...................",
+                options: ["منتجاً", "مستهلكاً عشبياً", "مستهلكاً لاحماً", "غير حي"],
+                correct: 1
+            },
+            {
+                q: "في السلسلة الغذائية (نبات صحراوي ← جرادة ← سحلية ← ثعبان ← صقر)، تُصنف السحلية والثعبان والصقر كـ ...................",
+                options: ["كائنات منتجة", "كائنات مستهلكة عشبية", "كائنات مستهلكة لاحمة", "طحالب مائية"],
+                correct: 2
+            },
+            {
+                q: "ماذا يحدث إذا اختفى الجراد تماماً من السلسلة الغذائية في الصحراء؟",
+                options: ["تقل الكائنات التي تتغذى عليه (مثل السحالي) وتختل السلسلة الغذائية", "تزداد أعداد الصقور فجأة", "تموت جميع النباتات الصحراوية", "لا يحدث أي تغيير في البيئة"],
+                correct: 0
+            },
+            {
+                q: "إلى ماذا يُعبّر اتجاه السهم في أي سلسلة غذائية؟",
+                options: ["اتجاه هبوب الرياح", "اتجاه انتقال الطاقة من كائن حي إلى آخر", "حجم الكائن الحي", "كمية الأملاح المعدنية"],
+                correct: 1
+            },
+            {
+                q: "أي من السلاسل الغذائية التالية تُعد سلسلة غذائية صحيحة في بيئة نهر النيل؟",
+                options: [
+                    "البلانكتون ← الأسماك الصغيرة ← السمك الكبير ← الطيور (مثل البلشون)",
+                    "السمك الكبير ← البلانكتون ← الجمبري ← الصدف",
+                    "طائر البلشون ← حشرة مائية ← النباتات المائية",
+                    "الجمبري ← البلانكتون ← الطيور ← الأسماك الصغيرة"
+                ],
+                correct: 0
+            },
+            {
+                q: "في سلاسل نهر النيل الغذائية، تبدأ السلسلة الغذائية المائية بكائنات منتجة مثل النباتات المائية و ...................",
+                options: ["البلانكتون", "طائر البلشون", "السمك الكبير", "الجمبري"],
+                correct: 0
+            }
+        ];
+
+        // =========================================================================
+        // 2. محرك الصوتيات التفاعلي (Web Audio API - بدون روابط خارجية)
+        // =========================================================================
+        class SoundEngine {
+            constructor() {
+                this.ctx = null;
+                this.muted = false;
+                this.engineOsc = null;
+                this.engineGain = null;
+                this.engineNoiseGain = null;
+            }
+
+            init() {
+                if (this.ctx) return;
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                this.ctx = new AudioCtx();
+                this.setupJetEngine();
+            }
+
+            setupJetEngine() {
+                if (!this.ctx) return;
+                // صوت هدير محرك الطائرة النفاث المستمر
+                this.engineOsc = this.ctx.createOscillator();
+                this.engineOsc.type = 'sawtooth';
+                this.engineOsc.frequency.value = 58;
+
+                const filter = this.ctx.createBiquadFilter();
+                filter.type = 'lowpass';
+                filter.frequency.value = 180;
+
+                this.engineGain = this.ctx.createGain();
+                this.engineGain.gain.value = 0.001;
+
+                // ضوضاء تدفق الهواء النفاث
+                const bufferSize = this.ctx.sampleRate * 2;
+                const noiseBuffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+                const output = noiseBuffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) {
+                    output[i] = Math.random() * 2 - 1;
+                }
+                const whiteNoise = this.ctx.createBufferSource();
+                whiteNoise.buffer = noiseBuffer;
+                whiteNoise.loop = true;
+
+                const noiseFilter = this.ctx.createBiquadFilter();
+                noiseFilter.type = 'bandpass';
+                noiseFilter.frequency.value = 320;
+
+                this.engineNoiseGain = this.ctx.createGain();
+                this.engineNoiseGain.gain.value = 0.001;
+
+                this.engineOsc.connect(filter);
+                filter.connect(this.engineGain);
+                this.engineGain.connect(this.ctx.destination);
+
+                whiteNoise.connect(noiseFilter);
+                noiseFilter.connect(this.engineNoiseGain);
+                this.engineNoiseGain.connect(this.ctx.destination);
+
+                this.engineOsc.start();
+                whiteNoise.start();
+            }
+
+            setEngineThrottle(throttle, active = true) {
+                if (!this.ctx || !this.engineGain) return;
+                if (this.muted || !active) {
+                    this.engineGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.1);
+                    this.engineNoiseGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.1);
+                    return;
+                }
+                const freq = 52 + throttle * 65;
+                this.engineOsc.frequency.setTargetAtTime(freq, this.ctx.currentTime, 0.15);
+                this.engineGain.gain.setTargetAtTime(0.04 + throttle * 0.05, this.ctx.currentTime, 0.15);
+                this.engineNoiseGain.gain.setTargetAtTime(0.03 + throttle * 0.06, this.ctx.currentTime, 0.15);
+            }
+
+            playMissileLaunch() {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(620, now);
+                osc.frequency.exponentialRampToValueAtTime(140, now + 0.85);
+                gain.gain.setValueAtTime(0.22, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.85);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.85);
+            }
+
+            playRifleShot() {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(420, now);
+                osc.frequency.exponentialRampToValueAtTime(80, now + 0.08);
+                gain.gain.setValueAtTime(0.14, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.08);
+            }
+
+            playExplosion(big = false) {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                const duration = big ? 1.8 : 1.0;
+                const bufferSize = this.ctx.sampleRate * duration;
+                const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) {
+                    data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (this.ctx.sampleRate * (big ? 0.55 : 0.3)));
+                }
+                const noise = this.ctx.createBufferSource();
+                noise.buffer = buffer;
+
+                const filter = this.ctx.createBiquadFilter();
+                filter.type = 'lowpass';
+                filter.frequency.setValueAtTime(big ? 280 : 380, now);
+                filter.frequency.exponentialRampToValueAtTime(45, now + duration);
+
+                const gain = this.ctx.createGain();
+                gain.gain.setValueAtTime(big ? 0.55 : 0.38, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+                noise.connect(filter);
+                filter.connect(gain);
+                gain.connect(this.ctx.destination);
+                noise.start(now);
+            }
+
+            playDamageHit() {
+                if (this.muted || !this.ctx) return;
+                this.playExplosion(false);
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(190, now);
+                osc.frequency.linearRampToValueAtTime(95, now + 0.4);
+                gain.gain.setValueAtTime(0.25, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.4);
+            }
+
+            playVictoryFanfare() {
+                if (this.muted || !this.ctx) return;
+                const notes = [523.25, 659.25, 783.99, 1046.50];
+                notes.forEach((freq, idx) => {
+                    const now = this.ctx.currentTime + idx * 0.16;
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(freq, now);
+                    gain.gain.setValueAtTime(0.22, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now);
+                    osc.stop(now + 0.5);
+                });
+            }
+        }
+
+        const sound = new SoundEngine();
+
+        function toggleSound() {
+            sound.init();
+            sound.muted = !sound.muted;
+            const icon = document.getElementById('sound-icon');
+            if (sound.muted) {
+                icon.className = 'fa-solid fa-volume-xmark text-rose-400';
+                sound.setEngineThrottle(0, false);
+            } else {
+                icon.className = 'fa-solid fa-volume-high text-amber-400';
+                if (gameState !== 'START' && gameState !== 'END') {
+                    sound.setEngineThrottle(0.6, true);
+                }
+            }
+        }
+
+        // =========================================================================
+        // 3. إعداد المشهد ثلاثي الأبعاد (Three.js Scene, Lighting, World)
+        // =========================================================================
+        const canvas = document.getElementById('game-canvas');
+        const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x6ec6ff);
+        scene.fog = new THREE.FogExp2(0x7cc8f8, 0.0016);
+
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1500);
+
+        // الإضاءة الواقعية
+        const hemiLight = new THREE.HemisphereLight(0xffffff, 0x8d6e63, 0.75);
+        scene.add(hemiLight);
+
+        const dirLight = new THREE.DirectionalLight(0xfff5e0, 1.15);
+        dirLight.position.set(120, 220, 100);
+        dirLight.castShadow = true;
+        dirLight.shadow.mapSize.width = 2048;
+        dirLight.shadow.mapSize.height = 2048;
+        dirLight.shadow.camera.near = 10;
+        dirLight.shadow.camera.far = 900;
+        const d = 180;
+        dirLight.shadow.camera.left = -d;
+        dirLight.shadow.camera.right = d;
+        dirLight.shadow.camera.top = d;
+        dirLight.shadow.camera.bottom = -d;
+        scene.add(dirLight);
+
+        // =========================================================================
+        // 4. بناء التضاريس (القاعدة الصديقة -> وادي النيل -> الصحراء -> قاعدة العدو)
+        // =========================================================================
+        function buildEnvironment() {
+            // 1) أرض القاعدة الصديقة ومدرج الإقلاع (Z من +60 إلى -120)
+            const friendlyGround = new THREE.Mesh(
+                new THREE.PlaneGeometry(600, 220),
+                new THREE.MeshLambertMaterial({ color: 0x3b7a57 })
+            );
+            friendlyGround.rotation.x = -Math.PI / 2;
+            friendlyGround.position.set(0, 0, -20);
+            friendlyGround.receiveShadow = true;
+            scene.add(friendlyGround);
+
+            // مدرج الإقلاع الإسفلتي
+            const runway = new THREE.Mesh(
+                new THREE.PlaneGeometry(18, 150),
+                new THREE.MeshLambertMaterial({ color: 0x262b34 })
+            );
+            runway.rotation.x = -Math.PI / 2;
+            runway.position.set(0, 0.05, -35);
+            runway.receiveShadow = true;
+            scene.add(runway);
+
+            // خطوط المدرج البيضاء
+            for (let z = 30; z >= -100; z -= 14) {
+                const line = new THREE.Mesh(
+                    new THREE.PlaneGeometry(0.8, 7),
+                    new THREE.MeshBasicMaterial({ color: 0xffffff })
+                );
+                line.rotation.x = -Math.PI / 2;
+                line.position.set(0, 0.08, z);
+                scene.add(line);
+            }
+
+            // حظيرة القاعدة الصديقة وبرج المراقبة
+            const friendlyHangar = new THREE.Mesh(
+                new THREE.BoxGeometry(22, 10, 26),
+                new THREE.MeshLambertMaterial({ color: 0x475569 })
+            );
+            friendlyHangar.position.set(-25, 5, 10);
+            friendlyHangar.castShadow = true;
+            scene.add(friendlyHangar);
+
+            // 2) منطقة نهر النيل والأراضي الزراعية (Z من -130 إلى -450)
+            const nileValley = new THREE.Mesh(
+                new THREE.PlaneGeometry(600, 320),
+                new THREE.MeshLambertMaterial({ color: 0x4caf50 })
+            );
+            nileValley.rotation.x = -Math.PI / 2;
+            nileValley.position.set(0, -0.02, -290);
+            nileValley.receiveShadow = true;
+            scene.add(nileValley);
+
+            // مجرى نهر النيل الأزرق المتعرج
+            const nileRiver = new THREE.Mesh(
+                new THREE.PlaneGeometry(36, 320),
+                new THREE.MeshLambertMaterial({ color: 0x0284c7 })
+            );
+            nileRiver.rotation.x = -Math.PI / 2;
+            nileRiver.position.set(-45, 0.03, -290);
+            scene.add(nileRiver);
+
+            // 3) صحراء أراضي العدو (Z من -450 إلى -1550)
+            const enemyDesert = new THREE.Mesh(
+                new THREE.PlaneGeometry(800, 1150),
+                new THREE.MeshLambertMaterial({ color: 0xd9a05b })
+            );
+            enemyDesert.rotation.x = -Math.PI / 2;
+            enemyDesert.position.set(0, -0.03, -1000);
+            enemyDesert.receiveShadow = true;
+            scene.add(enemyDesert);
+
+            // كثبان رملية وتلال صخرية على الجانبين
+            const hillMat = new THREE.MeshLambertMaterial({ color: 0xb87d3b });
+            for (let i = 0; i < 38; i++) {
+                const hill = new THREE.Mesh(
+                    new THREE.ConeGeometry(12 + Math.random() * 18, 10 + Math.random() * 18, 6),
+                    hillMat
+                );
+                const side = (i % 2 === 0 ? 1 : -1) * (45 + Math.random() * 140);
+                hill.position.set(side, 4, -180 - i * 32);
+                hill.castShadow = true;
+                scene.add(hill);
+            }
+
+            // سحب ثلاثية الأبعاد في السماء
+            const cloudMat = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 });
+            for (let i = 0; i < 30; i++) {
+                const cloudGroup = new THREE.Group();
+                for (let j = 0; j < 3; j++) {
+                    const puff = new THREE.Mesh(new THREE.SphereGeometry(6 + Math.random() * 5, 8, 8), cloudMat);
+                    puff.position.set((j - 1) * 7, Math.random() * 2, (Math.random() - 0.5) * 4);
+                    cloudGroup.add(puff);
+                }
+                cloudGroup.position.set((Math.random() - 0.5) * 320, 48 + Math.random() * 28, -80 - i * 48);
+                scene.add(cloudGroup);
+            }
+        }
+        buildEnvironment();
+
+        // =========================================================================
+        // 5. بناء البطلة الطيّارة (خوذة، ذيل حصان، بدلة طيران، وبندقية حقيقية)
+        // =========================================================================
+        function createHeroinePilot() {
+            const pilot = new THREE.Group();
+
+            // الجسم (بدلة طيران زيتية عسكرية)
+            const torso = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.22, 0.25, 0.72, 12),
+                new THREE.MeshLambertMaterial({ color: 0x365314 })
+            );
+            torso.position.y = 0.75;
+            torso.castShadow = true;
+            pilot.add(torso);
+
+            // سترة تكتيكية داكنة
+            const vest = new THREE.Mesh(
+                new THREE.BoxGeometry(0.46, 0.48, 0.34),
+                new THREE.MeshLambertMaterial({ color: 0x1e293b })
+            );
+            vest.position.y = 0.82;
+            pilot.add(vest);
+
+            // الأرجل (تتحرك أثناء المشي للصعود وتنثني داخل القمرة)
+            const legMat = new THREE.MeshLambertMaterial({ color: 0x365314 });
+            const leftLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.08, 0.55, 8), legMat);
+            leftLeg.position.set(-0.11, 0.28, 0);
+            pilot.add(leftLeg);
+
+            const rightLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.08, 0.55, 8), legMat);
+            rightLeg.position.set(0.11, 0.28, 0);
+            pilot.add(rightLeg);
+
+            // الرأس والوجه
+            const headGroup = new THREE.Group();
+            headGroup.position.set(0, 1.32, 0);
+
+            const face = new THREE.Mesh(
+                new THREE.SphereGeometry(0.21, 14, 14),
+                new THREE.MeshLambertMaterial({ color: 0xfcd5b5 })
+            );
+            headGroup.add(face);
+
+            // خوذة الطيران الحربية
+            const helmet = new THREE.Mesh(
+                new THREE.SphereGeometry(0.24, 16, 16, 0, Math.PI * 2, 0, Math.PI * 0.65),
+                new THREE.MeshLambertMaterial({ color: 0x1e3a8a })
+            );
+            helmet.rotation.x = -0.15;
+            headGroup.add(helmet);
+
+            // نظارة واقية (Visor) شفافة داكنة
+            const visor = new THREE.Mesh(
+                new THREE.SphereGeometry(0.235, 14, 12, -Math.PI * 0.35, Math.PI * 0.7, Math.PI * 0.25, Math.PI * 0.25),
+                new THREE.MeshPhongMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.75, shininess: 90 })
+            );
+            visor.rotation.y = Math.PI;
+            headGroup.add(visor);
+
+            // ذيل الحصان المميز للبطلة الطيّارة خارج من الخوذة من الخلف (+Z لأن الطائرة تتجه نحو -Z)
+            const ponytailGroup = new THREE.Group();
+            ponytailGroup.position.set(0, 0.02, 0.23);
+            const hairMat = new THREE.MeshLambertMaterial({ color: 0x3e1f0d });
+
+            const ponyBase = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 10), hairMat);
+            ponytailGroup.add(ponyBase);
+
+            const ponyTail1 = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.42, 10), hairMat);
+            ponyTail1.position.set(0, -0.16, 0.12);
+            ponyTail1.rotation.x = 0.55;
+            ponytailGroup.add(ponyTail1);
+
+            headGroup.add(ponytailGroup);
+            pilot.add(headGroup);
+
+            // الذراعان والبندقية الحقيقية الممسوكة بيديها
+            const armsAndRifle = new THREE.Group();
+            armsAndRifle.position.set(0, 0.95, -0.15);
+
+            const armMat = new THREE.MeshLambertMaterial({ color: 0x365314 });
+            const rightArm = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.45, 8), armMat);
+            rightArm.position.set(0.22, -0.05, -0.15);
+            rightArm.rotation.x = Math.PI / 2.3;
+            armsAndRifle.add(rightArm);
+
+            const leftArm = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.45, 8), armMat);
+            leftArm.position.set(-0.22, -0.05, -0.2);
+            leftArm.rotation.x = Math.PI / 2.2;
+            leftArm.rotation.z = -0.25;
+            armsAndRifle.add(leftArm);
+
+            // البندقية الهجومية الحقيقية (ماسورة معدنية + مخزن ذخيرة + منظار + أخمص)
+            const rifle = new THREE.Group();
+            rifle.position.set(0.12, -0.05, -0.35);
+
+            const gunMetal = new THREE.MeshStandardMaterial({ color: 0x111827, metalness: 0.8, roughness: 0.3 });
+            const gunWood = new THREE.MeshLambertMaterial({ color: 0x5c3a21 });
+
+            // جسم البندقية
+            const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.11, 0.55), gunMetal);
+            rifle.add(receiver);
+
+            // الماسورة الطويلة
+            const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.45, 8), gunMetal);
+            barrel.rotation.x = Math.PI / 2;
+            barrel.position.set(0, 0.02, -0.45);
+            rifle.add(barrel);
+
+            // أخمص البندقية
+            const stock = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.12, 0.28), gunWood);
+            stock.position.set(0, -0.02, 0.36);
+            rifle.add(stock);
+
+            // مخزن الذخيرة المنحني
+            const mag = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.22, 0.09), gunMetal);
+            mag.position.set(0, -0.14, -0.08);
+            mag.rotation.x = 0.25;
+            rifle.add(mag);
+
+            // منظار التصويب
+            const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.2, 8), gunMetal);
+            scope.rotation.x = Math.PI / 2;
+            scope.position.set(0, 0.09, -0.02);
+            rifle.add(scope);
+
+            armsAndRifle.add(rifle);
+            pilot.add(armsAndRifle);
+
+            pilot.userData = { leftLeg, rightLeg, ponytailGroup, armsAndRifle, rifle };
+            return pilot;
+        }
+
+        // =========================================================================
+        // 6. بناء المقاتلة الحربية ثلاثية الأبعاد مع قمرة شفافة
+        // =========================================================================
+        function createFighterJet() {
+            const jet = new THREE.Group();
+
+            const bodyMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.6, roughness: 0.35 });
+            const accentMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.4, roughness: 0.4 });
+            const darkMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.7, roughness: 0.3 });
+
+            // الهيكل الرئيسي للطائرة (يتجه للأمام -Z)
+            const fuselage = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.85, 6.2, 16), bodyMat);
+            fuselage.rotation.x = Math.PI / 2;
+            fuselage.castShadow = true;
+            jet.add(fuselage);
+
+            // مقدمة الطائرة المدببة
+            const nose = new THREE.Mesh(new THREE.ConeGeometry(0.65, 2.2, 16), darkMat);
+            nose.rotation.x = -Math.PI / 2;
+            nose.position.z = -4.2;
+            jet.add(nose);
+
+            // الأجنحة الرئيسية المثلثة
+            const wingGeo = new THREE.BoxGeometry(8.6, 0.14, 2.4);
+            const wings = new THREE.Mesh(wingGeo, bodyMat);
+            wings.position.set(0, -0.05, 0.3);
+            wings.castShadow = true;
+            jet.add(wings);
+
+            // شرائط ذهبية على الأجنحة
+            const wingStripe = new THREE.Mesh(new THREE.BoxGeometry(8.65, 0.16, 0.35), accentMat);
+            wingStripe.position.set(0, -0.05, 0.9);
+            jet.add(wingStripe);
+
+            // ذيل الطائرة الرأسي المزدوج
+            const tailFinL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.7, 1.4), bodyMat);
+            tailFinL.position.set(-0.65, 0.95, 2.4);
+            tailFinL.rotation.z = 0.22;
+            jet.add(tailFinL);
+
+            const tailFinR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.7, 1.4), bodyMat);
+            tailFinR.position.set(0.65, 0.95, 2.4);
+            tailFinR.rotation.z = -0.22;
+            jet.add(tailFinR);
+
+            // فوهة المحرك النفاث الخلفية والوهج
+            const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.65, 0.8, 14), darkMat);
+            nozzle.rotation.x = Math.PI / 2;
+            nozzle.position.z = 3.3;
+            jet.add(nozzle);
+
+            const afterburner = new THREE.Mesh(
+                new THREE.ConeGeometry(0.48, 2.2, 12),
+                new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85 })
+            );
+            afterburner.rotation.x = Math.PI / 2;
+            afterburner.position.z = 4.6;
+            jet.add(afterburner);
+
+            // صواريخ معلقة تحت الأجنحة
+            const missileGeo = new THREE.CylinderGeometry(0.11, 0.11, 1.8, 8);
+            missileGeo.rotateX(Math.PI / 2);
+            const missileMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
+            const wingMissileL = new THREE.Mesh(missileGeo, missileMat);
+            wingMissileL.position.set(-2.6, -0.25, -0.1);
+            jet.add(wingMissileL);
+
+            const wingMissileR = new THREE.Mesh(missileGeo, missileMat);
+            wingMissileR.position.set(2.6, -0.25, -0.1);
+            jet.add(wingMissileR);
+
+            // مقعد القمرة الداخلي
+            const seat = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.9, 0.6), darkMat);
+            seat.position.set(0, 0.65, -0.85);
+            jet.add(seat);
+
+            // الغطاء الزجاجي الشفاف للقمرة (Canopy) - يفتح ويغلق عند صعود الطيّارة!
+            const canopyPivot = new THREE.Group();
+            canopyPivot.position.set(0, 0.62, -0.2); // مفصل الفتح الخلفي
+
+            const canopyGlass = new THREE.Mesh(
+                new THREE.SphereGeometry(0.68, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.5),
+                new THREE.MeshPhongMaterial({
+                    color: 0xbae6fd,
+                    transparent: true,
+                    opacity: 0.34,
+                    shininess: 100,
+                    depthWrite: false
+                })
+            );
+            canopyGlass.scale.set(0.95, 1.05, 2.2);
+            canopyGlass.position.set(0, 0.05, -0.95);
+            canopyPivot.add(canopyGlass);
+
+            // يبدأ الغطاء مفتوحاً لكي تصعد البطلة
+            canopyPivot.rotation.x = 0.85;
+            jet.add(canopyPivot);
+
+            // عجلات الهبوط (تُطوى بعد الإقلاع)
+            const landingGear = new THREE.Group();
+            const wheelMat = new THREE.MeshLambertMaterial({ color: 0x111827 });
+            const frontWheel = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.18, 10), wheelMat);
+            frontWheel.rotation.z = Math.PI / 2;
+            frontWheel.position.set(0, -0.9, -2.5);
+            landingGear.add(frontWheel);
+
+            const backWheelL = frontWheel.clone();
+            backWheelL.position.set(-1.3, -0.9, 0.8);
+            landingGear.add(backWheelL);
+
+            const backWheelR = frontWheel.clone();
+            backWheelR.position.set(1.3, -0.9, 0.8);
+            landingGear.add(backWheelR);
+            jet.add(landingGear);
+
+            jet.userData = { canopyPivot, afterburner, landingGear };
+            return jet;
+        }
+
+        const fighterJet = createFighterJet();
+        fighterJet.position.set(0, 1.15, 25);
+        scene.add(fighterJet);
+
+        const heroinePilot = createHeroinePilot();
+        // تبدأ البطلة واقفة بجانب الطائرة على المدرج ثم تمشي وتصعد القمرة
+        heroinePilot.position.set(-4.5, 0, 24);
+        scene.add(heroinePilot);
+
+        // =========================================================================
+        // 7. بناء منصات الدفاع الجوي الحقيقية (1 - 5) والقاعدة الجوية الرئيسية (6)
+        // =========================================================================
+        const targets = [];
+
+        function createAirDefensePlatform(index, zPos) {
+            const group = new THREE.Group();
+            const xOffset = (index % 2 === 0 ? 1 : -1) * 14;
+            group.position.set(xOffset, 0, zPos);
+
+            // القاعدة الخرسانية المدرعة المثمنة
+            const base = new THREE.Mesh(
+                new THREE.CylinderGeometry(8.5, 10, 2.2, 8),
+                new THREE.MeshLambertMaterial({ color: 0x4b5563 })
+            );
+            base.position.y = 1.1;
+            base.castShadow = true;
+            base.receiveShadow = true;
+            group.add(base);
+
+            // حواجز رملية دفاعية دائرية
+            const sandbag = new THREE.Mesh(
+                new THREE.TorusGeometry(9.5, 0.9, 8, 16),
+                new THREE.MeshLambertMaterial({ color: 0xb45309 })
+            );
+            sandbag.rotation.x = Math.PI / 2;
+            sandbag.position.y = 0.8;
+            group.add(sandbag);
+
+            // البرج الدوار لمنظومة الدفاع الجوي
+            const turret = new THREE.Group();
+            turret.position.y = 2.6;
+
+            const turretBody = new THREE.Mesh(
+                new THREE.BoxGeometry(5.2, 2.4, 5.8),
+                new THREE.MeshStandardMaterial({ color: 0x3f6212, metalness: 0.4, roughness: 0.6 })
+            );
+            turretBody.castShadow = true;
+            turret.add(turretBody);
+
+            // قاذفات الصواريخ المضادة للطائرات (4 مواسير إطلاق مائلة لأعلى)
+            const launcherGroup = new THREE.Group();
+            launcherGroup.position.set(-1.6, 1.6, 0);
+            launcherGroup.rotation.x = 0.55;
+
+            const tubeMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, metalness: 0.7, roughness: 0.3 });
+            for (let r = 0; r < 2; r++) {
+                for (let c = 0; c < 2; c++) {
+                    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 4.8, 10), tubeMat);
+                    tube.rotation.x = Math.PI / 2;
+                    tube.position.set((c - 0.5) * 1.1, (r - 0.5) * 1.1, 0);
+                    launcherGroup.add(tube);
+
+                    // رأس صاروخ أحمر جاهز للإطلاق
+                    const tip = new THREE.Mesh(
+                        new THREE.ConeGeometry(0.35, 0.7, 10),
+                        new THREE.MeshBasicMaterial({ color: 0xef4444 })
+                    );
+                    tip.rotation.x = Math.PI / 2;
+                    tip.position.set((c - 0.5) * 1.1, (r - 0.5) * 1.1, 2.5);
+                    launcherGroup.add(tip);
+                }
+            }
+            turret.add(launcherGroup);
+
+            // طبق الرادار الدوار
+            const radarDish = new THREE.Group();
+            radarDish.position.set(1.8, 2.2, -1.2);
+            const dishMesh = new THREE.Mesh(
+                new THREE.CylinderGeometry(1.8, 0.4, 0.6, 12),
+                new THREE.MeshLambertMaterial({ color: 0x9ca3af })
+            );
+            dishMesh.rotation.x = Math.PI / 3;
+            radarDish.add(dishMesh);
+            turret.add(radarDish);
+
+            group.add(turret);
+            scene.add(group);
+
+            return {
+                id: index,
+                isBase: false,
+                destroyed: false,
+                group,
+                turret,
+                radarDish,
+                parkedJets: [],
+                fireCooldown: Math.random() * 1.5
+            };
+        }
+
+        function createEnemyAirbase(zPos) {
+            const baseGroup = new THREE.Group();
+            baseGroup.position.set(0, 0, zPos);
+
+            // أرضية القاعدة الجوية الضخمة
+            const tarmac = new THREE.Mesh(
+                new THREE.BoxGeometry(95, 0.5, 85),
+                new THREE.MeshLambertMaterial({ color: 0x1e293b })
+            );
+            tarmac.position.y = 0.25;
+            tarmac.receiveShadow = true;
+            baseGroup.add(tarmac);
+
+            // مدرج القاعدة المعادية
+            const enemyRunway = new THREE.Mesh(
+                new THREE.PlaneGeometry(16, 80),
+                new THREE.MeshLambertMaterial({ color: 0x0f172a })
+            );
+            enemyRunway.rotation.x = -Math.PI / 2;
+            enemyRunway.position.set(0, 0.55, 0);
+            baseGroup.add(enemyRunway);
+
+            // هناجر حربية ضخمة
+            const hangarMat = new THREE.MeshLambertMaterial({ color: 0x7f1d1d });
+            [-28, 28].forEach((hx) => {
+                const hangar = new THREE.Mesh(new THREE.BoxGeometry(22, 11, 32), hangarMat);
+                hangar.position.set(hx, 5.5, -15);
+                hangar.castShadow = true;
+                baseGroup.add(hangar);
+            });
+
+            // برج القيادة والرادار الرئيسي للعدو
+            const commandTower = new THREE.Mesh(
+                new THREE.BoxGeometry(10, 22, 10),
+                new THREE.MeshLambertMaterial({ color: 0x991b1b })
+            );
+            commandTower.position.set(0, 11, -30);
+            commandTower.castShadow = true;
+            baseGroup.add(commandTower);
+
+            const radarDish = new THREE.Mesh(
+                new THREE.BoxGeometry(12, 2.2, 0.8),
+                new THREE.MeshBasicMaterial({ color: 0xef4444 })
+            );
+            radarDish.position.set(0, 23.5, -30);
+            baseGroup.add(radarDish);
+
+            // طائرات العدو المتوقفة على أرض القاعدة (لتدميرها في الضربة النهائية!)
+            const parkedJets = [];
+            const enemyJetPositions = [
+                [-16, 1.2, 18], [16, 1.2, 18],
+                [-18, 1.2, -2], [18, 1.2, -2],
+                [0, 1.2, 12]
+            ];
+
+            enemyJetPositions.forEach((pos) => {
+                const eJet = new THREE.Group();
+                const body = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.6, 0.8, 6.5, 10),
+                    new THREE.MeshLambertMaterial({ color: 0x991b1b })
+                );
+                body.rotation.x = Math.PI / 2;
+                eJet.add(body);
+
+                const wings = new THREE.Mesh(
+                    new THREE.BoxGeometry(8.2, 0.15, 2.2),
+                    new THREE.MeshLambertMaterial({ color: 0x450a0a })
+                );
+                eJet.add(wings);
+
+                const tail = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.15, 1.6, 1.4),
+                    new THREE.MeshLambertMaterial({ color: 0xef4444 })
+                );
+                tail.position.set(0, 0.9, -2.4);
+                eJet.add(tail);
+
+                eJet.position.set(pos[0], pos[1], pos[2]);
+                eJet.castShadow = true;
+                baseGroup.add(eJet);
+                parkedJets.push(eJet);
+            });
+
+            scene.add(baseGroup);
+
+            return {
+                id: 5,
+                isBase: true,
+                destroyed: false,
+                group: baseGroup,
+                turret: commandTower,
+                radarDish,
+                parkedJets,
+                fireCooldown: 0.8
+            };
+        }
+
+        // إنشاء الحلقة الخضراء العملاقة (بوابة العودة إلى الوطن) خلف القاعدة الجوية
+        const homePortal = new THREE.Group();
+        const portalRing = new THREE.Mesh(
+            new THREE.TorusGeometry(18, 1.6, 16, 48),
+            new THREE.MeshBasicMaterial({ color: 0x10b981 })
+        );
+        homePortal.add(portalRing);
+
+        const portalInnerGlow = new THREE.Mesh(
+            new THREE.CircleGeometry(17.5, 36),
+            new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.25, side: THREE.DoubleSide })
+        );
+        homePortal.add(portalInnerGlow);
+        homePortal.position.set(0, 26, -1380);
+        homePortal.visible = false;
+        scene.add(homePortal);
+
+        function setupTargets() {
+            // إزالة أي أهداف سابقة عند إعادة اللعب
+            targets.forEach(t => scene.remove(t.group));
+            targets.length = 0;
+
+            // 5 منصات دفاع جوي حقيقية + القاعدة الجوية السادسة
+            const targetZPositions = [-220, -420, -620, -820, -1020];
+            targetZPositions.forEach((z, idx) => {
+                targets.push(createAirDefensePlatform(idx, z));
+            });
+            targets.push(createEnemyAirbase(-1240));
+            homePortal.visible = false;
+        }
+        setupTargets();
+
+        // =========================================================================
+        // 8. المؤثرات البصرية (الصواريخ، الدخان، الرصاص، نيران العدو، الانفجارات)
+        // =========================================================================
+        const activeMissiles = [];
+        const activeParticles = [];
+        const enemyFlakShots = [];
+        const rifleBullets = [];
+
+        function spawnSmokeParticle(pos, color = 0xf8fafc, size = 0.6, life = 0.8) {
+            const mesh = new THREE.Mesh(
+                new THREE.SphereGeometry(size, 6, 6),
+                new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85 })
+            );
+            mesh.position.copy(pos);
+            scene.add(mesh);
+            activeParticles.push({
+                mesh,
+                vel: new THREE.Vector3((Math.random() - 0.5) * 2, Math.random() * 2 + 0.5, (Math.random() - 0.5) * 2),
+                life,
+                maxLife: life,
+                grow: 1.8
+            });
+        }
+
+        function spawnExplosion(pos, scale = 1) {
+            const colors = [0xff4500, 0xffa500, 0xfacc15, 0x1f2937];
+            for (let i = 0; i < 28 * scale; i++) {
+                const col = colors[Math.floor(Math.random() * colors.length)];
+                const mesh = new THREE.Mesh(
+                    new THREE.SphereGeometry((0.7 + Math.random() * 1.4) * scale, 7, 7),
+                    new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 1 })
+                );
+                mesh.position.copy(pos);
+                scene.add(mesh);
+                activeParticles.push({
+                    mesh,
+                    vel: new THREE.Vector3(
+                        (Math.random() - 0.5) * 26 * scale,
+                        (Math.random() * 22 + 4) * scale,
+                        (Math.random() - 0.5) * 26 * scale
+                    ),
+                    life: 0.9 + Math.random() * 0.6,
+                    maxLife: 1.4,
+                    grow: 1.2
+                });
+            }
+        }
+
+        function launchGuidedMissile(targetObj, onHitCallback) {
+            sound.playMissileLaunch();
+            const missile = new THREE.Group();
+            const body = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.18, 0.18, 2.4, 8),
+                new THREE.MeshBasicMaterial({ color: 0xffffff })
+            );
+            body.rotation.x = Math.PI / 2;
+            missile.add(body);
+
+            const warhead = new THREE.Mesh(
+                new THREE.ConeGeometry(0.2, 0.6, 8),
+                new THREE.MeshBasicMaterial({ color: 0xef4444 })
+            );
+            warhead.rotation.x = -Math.PI / 2;
+            warhead.position.z = -1.4;
+            missile.add(warhead);
+
+            missile.position.copy(fighterJet.position).add(new THREE.Vector3(2.2, -0.4, -1.5));
+            scene.add(missile);
+
+            const targetPos = targetObj.group.position.clone().add(new THREE.Vector3(0, 2.5, 0));
+            activeMissiles.push({
+                mesh: missile,
+                targetPos,
+                speed: 135,
+                onHit: onHitCallback
+            });
+
+            // إطلاق زخات رصاص من بندقية البطلة الطيّارة في نفس اللحظة!
+            let shots = 0;
+            const burstInterval = setInterval(() => {
+                if (shots >= 8) {
+                    clearInterval(burstInterval);
+                    return;
+                }
+                shots++;
+                sound.playRifleShot();
+                const bullet = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.18, 6, 6),
+                    new THREE.MeshBasicMaterial({ color: 0xfef08a })
+                );
+                bullet.position.copy(fighterJet.position).add(new THREE.Vector3(0.3, 1.1, -2.0));
+                scene.add(bullet);
+
+                const dir = targetPos.clone().sub(bullet.position).normalize();
+                rifleBullets.push({
+                    mesh: bullet,
+                    vel: dir.multiplyScalar(190),
+                    life: 1.2
+                });
+            }, 95);
+        }
+
+        function fireEnemyAntiAircraft(targetObj) {
+            if (targetObj.destroyed) return;
+            const shot = new THREE.Mesh(
+                new THREE.SphereGeometry(0.48, 8, 8),
+                new THREE.MeshBasicMaterial({ color: 0xff1e1e })
+            );
+            const startPos = targetObj.group.position.clone().add(new THREE.Vector3(0, 4.5, 0));
+            shot.position.copy(startPos);
+            scene.add(shot);
+
+            // تصويب نحو السماء قرب الطائرة
+            const aimPos = fighterJet.position.clone().add(
+                new THREE.Vector3((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 6, -8)
+            );
+            const dir = aimPos.sub(startPos).normalize();
+            enemyFlakShots.push({
+                mesh: shot,
+                vel: dir.multiplyScalar(75),
+                life: 2.2
+            });
+        }
+
+        // =========================================================================
+        // 9. منطق اللعبة وحالاتها (Boarding -> Takeoff -> Flight -> Engage -> Return)
+        // =========================================================================
+        let gameState = 'START'; // START, BOARDING, TAKEOFF, FLYING, ENGAGING, RETURNING, CRASHING, END
+        let stateTimer = 0;
+        let hearts = 3;
+        let score = 0;
+        let currentTargetIdx = 0;
+        let selectedQuestions = [];
+        let cameraMode = 'CHASE'; // CHASE or COCKPIT
+        let jetPos = new THREE.Vector3(0, 1.15, 25);
+        let jetTargetX = 0;
+        let jetTargetY = 18;
+        let jetRoll = 0;
+        let jetPitch = 0;
+
+        // مدخلات لوحة المفاتيح واللمس
+        const keys = {};
+        window.addEventListener('keydown', (e) => { keys[e.code] = true; });
+        window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+        let touchActive = false;
+        let lastTouchX = 0;
+        let lastTouchY = 0;
+
+        window.addEventListener('touchstart', (e) => {
+            if (e.target.closest('.interactive')) return;
+            touchActive = true;
+            lastTouchX = e.touches[0].clientX;
+            lastTouchY = e.touches[0].clientY;
+        }, { passive: true });
+
+        window.addEventListener('touchmove', (e) => {
+            if (!touchActive || gameState !== 'FLYING') return;
+            const dx = e.touches[0].clientX - lastTouchX;
+            const dy = e.touches[0].clientY - lastTouchY;
+            lastTouchX = e.touches[0].clientX;
+            lastTouchY = e.touches[0].clientY;
+
+            // في RTL السحب لليمين يحرك لليمين (+X)
+            jetTargetX = THREE.MathUtils.clamp(jetTargetX + dx * 0.08, -28, 28);
+            jetTargetY = THREE.MathUtils.clamp(jetTargetY - dy * 0.07, 10, 36);
+        }, { passive: true });
+
+        window.addEventListener('touchend', () => { touchActive = false; });
+
+        function toggleCameraMode() {
+            cameraMode = (cameraMode === 'CHASE') ? 'COCKPIT' : 'CHASE';
+            document.getElementById('camera-label').textContent =
+                cameraMode === 'CHASE' ? 'زاوية القمرة' : 'كاميرا المطاردة';
+        }
+
+        function updateHUD() {
+            const heartsStr = '❤️'.repeat(Math.max(0, hearts)) + '🖤'.repeat(Math.max(0, 3 - hearts));
+            document.getElementById('hearts-display').innerHTML = heartsStr;
+            document.getElementById('target-counter').textContent = `${currentTargetIdx} / 6`;
+            document.getElementById('score-counter').textContent = score;
+        }
+
+        function setBanner(text, isPortal = false) {
+            const banner = document.getElementById('status-banner');
+            banner.textContent = text;
+            banner.classList.remove('hidden');
+            if (isPortal) {
+                banner.classList.add('portal-alert', 'text-emerald-300', 'border-emerald-400');
+                banner.classList.remove('text-amber-300');
+            } else {
+                banner.classList.remove('portal-alert', 'text-emerald-300', 'border-emerald-400');
+                banner.classList.add('text-amber-300');
+            }
+        }
+
+        function pickRandom6Questions() {
+            const shuffled = [...FULL_QUESTION_BANK].sort(() => Math.random() - 0.5);
+            return shuffled.slice(0, 6);
+        }
+
+        function startMission() {
+            sound.init();
+            document.getElementById('start-screen').classList.add('hidden');
+            document.getElementById('end-screen').classList.add('hidden');
+            document.getElementById('hud-bar').classList.remove('hidden');
+            document.getElementById('hud-bar').classList.add('flex');
+            document.getElementById('controls-hint').classList.remove('hidden');
+
+            hearts = 3;
+            score = 0;
+            currentTargetIdx = 0;
+            selectedQuestions = pickRandom6Questions();
+            updateHUD();
+
+            setupTargets();
+
+            // إعادة الطائرة والبطلة لوضع الصعود على المدرج
+            jetPos.set(0, 1.15, 25);
+            fighterJet.position.copy(jetPos);
+            fighterJet.rotation.set(0, 0, 0);
+            fighterJet.userData.canopyPivot.rotation.x = 0.85;
+            fighterJet.userData.landingGear.visible = true;
+
+            // إعادة البطلة للمشهد الرئيسي لكي تمشي وتصعد
+            if (heroinePilot.parent !== scene) {
+                scene.add(heroinePilot);
+            }
+            heroinePilot.position.set(-4.5, 0, 24);
+            heroinePilot.rotation.set(0, -Math.PI / 2, 0);
+            heroinePilot.scale.set(1, 1, 1);
+
+            gameState = 'BOARDING';
+            stateTimer = 0;
+            sound.setEngineThrottle(0.15, true);
+            setBanner('البطلة الطيّارة تتجه نحو المقاتلة وتستعد للإقلاع...');
+        }
+
+        function resetAndReplay() {
+            startMission();
+        }
+
+        function showQuestionForCurrentTarget() {
+            gameState = 'ENGAGING';
+            sound.setEngineThrottle(0.35, true);
+
+            const qObj = selectedQuestions[currentTargetIdx];
+            const isFinalBase = (currentTargetIdx === 5);
+
+            setBanner(isFinalBase
+                ? '⚠️ القاعدة الجوية الرئيسية للعدو وطائراتها أمامك! أجب لتدميرها بالكامل!'
+                : `⚠️ منظومة دفاع جوي رقم (${currentTargetIdx + 1}) ترصدك! أجب لإطلاق الصاروخ!`);
+
+            document.getElementById('q-target-badge').innerHTML = isFinalBase
+                ? `<i class="fa-solid fa-fire ml-1"></i> القاعدة الجوية الرئيسية (الهدف النهائي 6 / 6)`
+                : `<i class="fa-solid fa-crosshairs ml-1"></i> منظومة الدفاع الجوي (${currentTargetIdx + 1} / 6)`;
+
+            document.getElementById('question-text').textContent = qObj.q;
+
+            const grid = document.getElementById('options-grid');
+            const letters = ['أ', 'ب', 'ج', 'د'];
+            grid.innerHTML = qObj.options.map((opt, idx) => `
+                <button onclick="handleAnswer(${idx})"
+                    class="w-full text-right p-3.5 rounded-2xl bg-slate-800/90 hover:bg-sky-700 border-2 border-sky-500/40 hover:border-amber-400 text-white font-bold text-sm sm:text-base transition flex items-center gap-3 active:scale-95">
+                    <span class="w-8 h-8 rounded-xl bg-amber-400 text-slate-950 font-black flex items-center justify-center shrink-0">${letters[idx]}</span>
+                    <span class="leading-snug">${opt}</span>
+                </button>
+            `).join('');
+
+            document.getElementById('question-modal').classList.remove('hidden');
+        }
+
+        function handleAnswer(chosenIdx) {
+            const qObj = selectedQuestions[currentTargetIdx];
+            const modal = document.getElementById('question-modal');
+            modal.classList.add('hidden');
+
+            if (chosenIdx === qObj.correct) {
+                // إجابة صحيحة -> إطلاق الصاروخ الموجه ورصاص البندقية وتدمير الهدف!
+                score += 100;
+                const targetObj = targets[currentTargetIdx];
+                setBanner('🚀 إصابة مباشرة! الصاروخ الموجه ينطلق نحو الهدف!');
+
+                launchGuidedMissile(targetObj, () => {
+                    targetObj.destroyed = true;
+                    if (targetObj.isBase) {
+                        // سلسلة انفجارات ضخمة تدمر القاعدة وطائرات العدو المتوقفة
+                        sound.playExplosion(true);
+                        spawnExplosion(targetObj.group.position.clone().add(new THREE.Vector3(0, 6, -15)), 2.2);
+                        targetObj.parkedJets.forEach((eJet, i) => {
+                            setTimeout(() => {
+                                sound.playExplosion(false);
+                                const worldPos = new THREE.Vector3();
+                                eJet.getWorldPosition(worldPos);
+                                spawnExplosion(worldPos, 1.3);
+                                eJet.visible = false;
+                            }, (i + 1) * 260);
+                        });
+                        setTimeout(() => {
+                            targetObj.group.visible = false;
+                            currentTargetIdx++;
+                            updateHUD();
+                            // إظهار الحلقة الخضراء للعودة إلى الوطن
+                            homePortal.visible = true;
+                            gameState = 'RETURNING';
+                            sound.setEngineThrottle(1.0, true);
+                            setBanner('🟢 تم تدمير قاعدة العدو! حلّقي بسرعة عبر الحلقة الخضراء للعودة إلى الوطن!', true);
+                        }, 1500);
+                    } else {
+                        sound.playExplosion(true);
+                        spawnExplosion(targetObj.group.position.clone().add(new THREE.Vector3(0, 3, 0)), 1.5);
+                        targetObj.group.visible = false;
+                        currentTargetIdx++;
+                        updateHUD();
+                        gameState = 'FLYING';
+                        sound.setEngineThrottle(0.85, true);
+                        setBanner(`🔥 تم تدمير منظومة الدفاع الجوي (${currentTargetIdx}/6)! تابعي التقدم!`);
+                    }
+                });
+            } else {
+                // إجابة خاطئة -> نيران العدو تصيب الطائرة وتفقد قلباً
+                hearts--;
+                updateHUD();
+                sound.playDamageHit();
+
+                // وميض أحمر واهتزاز الشاشة
+                const overlay = document.getElementById('damage-overlay');
+                overlay.classList.remove('flash-red');
+                void overlay.offsetWidth;
+                overlay.classList.add('flash-red');
+
+                document.body.classList.remove('shake-active');
+                void document.body.classList.add('shake-active');
+                setTimeout(() => document.body.classList.remove('shake-active'), 500);
+
+                spawnExplosion(fighterJet.position.clone(), 0.7);
+
+                if (hearts <= 0) {
+                    // سقوط الطائرة
+                    gameState = 'CRASHING';
+                    stateTimer = 0;
+                    setBanner('💥 أصيبت الطائرة بأضرار بالغة! الطائرة تسقط!');
+                } else {
+                    setBanner(`⚠️ إجابة خاطئة! نيران الدفاع الجوي أصابتك! تبقى لديك ${hearts} قلوب!`);
+                    // إعادة إظهار السؤال بعد لحظة قصيرة للمحاولة مرة أخرى
+                    setTimeout(() => {
+                        if (gameState === 'ENGAGING') {
+                            modal.classList.remove('hidden');
+                        }
+                    }, 950);
+                }
+            }
+        }
+
+        function finishGame(isWin) {
+            gameState = 'END';
+            sound.setEngineThrottle(0, false);
+            document.getElementById('question-modal').classList.add('hidden');
+            document.getElementById('status-banner').classList.add('hidden');
+            document.getElementById('controls-hint').classList.add('hidden');
+
+            const endScreen = document.getElementById('end-screen');
+            endScreen.classList.remove('hidden');
+
+            if (isWin) {
+                sound.playVictoryFanfare();
+                document.getElementById('end-icon').textContent = '🏆';
+                document.getElementById('end-title').textContent = 'نصر عظيم! عدتِ إلى الوطن!';
+                document.getElementById('end-title').className = 'text-2xl sm:text-4xl font-black text-emerald-400 mb-2';
+                document.getElementById('end-subtitle').textContent =
+                    'أحسنتِ يا بطلة صقور العلم! دمرتِ 5 منظومات دفاع جوي وقاعدة العدو بطائراتها، وأثبتِّ تفوقك في العلوم!';
+            } else {
+                document.getElementById('end-icon').textContent = '💥';
+                document.getElementById('end-title').textContent = 'سقطت المقاتلة!';
+                document.getElementById('end-title').className = 'text-2xl sm:text-4xl font-black text-rose-400 mb-2';
+                document.getElementById('end-subtitle').textContent =
+                    'نفدت قلوب الحماية الثلاثة بسبب نيران الدفاع الجوي. راجعي إجاباتك وحاولي مرة أخرى!';
+            }
+
+            document.getElementById('end-targets').textContent = `${currentTargetIdx} / 6`;
+            document.getElementById('end-score').textContent = score;
+        }
+
+        // =========================================================================
+        // 10. حلقة التحديث والحركة ثلاثية الأبعاد (Main Animation Loop)
+        // =========================================================================
+        const clock = new THREE.Clock();
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            const elapsed = clock.getElapsedTime();
+
+            // تحريك ذيل الحصان للبطلة مع الهواء
+            if (heroinePilot.userData.ponytailGroup) {
+                heroinePilot.userData.ponytailGroup.rotation.y = Math.sin(elapsed * 8) * 0.18;
+            }
+
+            // 1) مرحلة صعود البطلة الطيّارة إلى المقاتلة وإغلاق القمرة
+            if (gameState === 'BOARDING') {
+                stateTimer += dt;
+                if (stateTimer < 1.8) {
+                    // البطلة تمشي نحو الطائرة
+                    heroinePilot.position.x = THREE.MathUtils.lerp(-4.5, -0.8, stateTimer / 1.8);
+                    heroinePilot.userData.leftLeg.rotation.x = Math.sin(elapsed * 14) * 0.5;
+                    heroinePilot.userData.rightLeg.rotation.x = -Math.sin(elapsed * 14) * 0.5;
+                } else if (stateTimer < 2.8) {
+                    // تصعد إلى القمرة
+                    const t = (stateTimer - 1.8) / 1.0;
+                    heroinePilot.position.x = THREE.MathUtils.lerp(-0.8, 0, t);
+                    heroinePilot.position.y = THREE.MathUtils.lerp(0, 1.35, t);
+                    heroinePilot.position.z = THREE.MathUtils.lerp(24, 24.2, t);
+                    heroinePilot.rotation.y = THREE.MathUtils.lerp(-Math.PI / 2, 0, t);
+                } else if (stateTimer < 3.7) {
+                    // تثبيت البطلة داخل قمرة الطائرة وإغلاق الغطاء الزجاجي
+                    if (heroinePilot.parent !== fighterJet) {
+                        fighterJet.add(heroinePilot);
+                        heroinePilot.position.set(0, 0.15, -0.85);
+                        heroinePilot.rotation.set(0, 0, 0);
+                        heroinePilot.userData.leftLeg.rotation.x = -1.2;
+                        heroinePilot.userData.rightLeg.rotation.x = -1.2;
+                    }
+                    const closeT = (stateTimer - 2.8) / 0.9;
+                    fighterJet.userData.canopyPivot.rotation.x = THREE.MathUtils.lerp(0.85, 0, closeT);
+                    sound.setEngineThrottle(0.2 + closeT * 0.5, true);
+                } else {
+                    gameState = 'TAKEOFF';
+                    stateTimer = 0;
+                    setBanner('🛫 المحرك النفاث يعمل بأقصى طاقة! جاري الإقلاع...');
+                }
+            }
+
+            // 2) مرحلة الإقلاع من المدرج إلى السماء
+            else if (gameState === 'TAKEOFF') {
+                stateTimer += dt;
+                const speed = 25 + stateTimer * 28;
+                jetPos.z -= speed * dt;
+                if (stateTimer > 0.8) {
+                    jetPos.y = Math.min(20, jetPos.y + (stateTimer - 0.8) * 14 * dt);
+                    jetPitch = 0.22;
+                }
+                if (jetPos.y > 7) {
+                    fighterJet.userData.landingGear.visible = false;
+                }
+                fighterJet.position.copy(jetPos);
+                fighterJet.rotation.x = THREE.MathUtils.lerp(fighterJet.rotation.x, jetPitch, 5 * dt);
+
+                if (jetPos.y >= 19.5) {
+                    gameState = 'FLYING';
+                    jetTargetY = 20;
+                    sound.setEngineThrottle(0.85, true);
+                    setBanner('✈️ حلّقي نحو منظومات الدفاع الجوي! (الأسهم / WASD / السحب)');
+                }
+            }
+
+            // 3) مرحلة الطيران والمناورة نحو الهدف التالي
+            else if (gameState === 'FLYING') {
+                // التحكم بالأسهم أو WASD
+                const moveSpeed = 28;
+                if (keys['ArrowLeft'] || keys['KeyA']) jetTargetX -= moveSpeed * dt;
+                if (keys['ArrowRight'] || keys['KeyD']) jetTargetX += moveSpeed * dt;
+                if (keys['ArrowUp'] || keys['KeyW']) jetTargetY += moveSpeed * 0.7 * dt;
+                if (keys['ArrowDown'] || keys['KeyS']) jetTargetY -= moveSpeed * 0.7 * dt;
+
+                jetTargetX = THREE.MathUtils.clamp(jetTargetX, -28, 28);
+                jetTargetY = THREE.MathUtils.clamp(jetTargetY, 10, 36);
+
+                const prevX = jetPos.x;
+                const prevY = jetPos.y;
+                jetPos.x = THREE.MathUtils.lerp(jetPos.x, jetTargetX, 5 * dt);
+                jetPos.y = THREE.MathUtils.lerp(jetPos.y, jetTargetY, 5 * dt);
+                jetPos.z -= 52 * dt; // التقدم نحو أراضي العدو
+
+                jetRoll = -(jetPos.x - prevX) * 1.6;
+                jetPitch = (jetPos.y - prevY) * 1.2;
+
+                fighterJet.position.copy(jetPos);
+                fighterJet.rotation.z = THREE.MathUtils.lerp(fighterJet.rotation.z, jetRoll, 8 * dt);
+                fighterJet.rotation.x = THREE.MathUtils.lerp(fighterJet.rotation.x, jetPitch, 8 * dt);
+
+                // فحص الاقتراب من الهدف الحالي
+                if (currentTargetIdx < targets.length) {
+                    const nextTarget = targets[currentTargetIdx];
+                    const distZ = jetPos.z - nextTarget.group.position.z;
+                    if (distZ <= 78) {
+                        showQuestionForCurrentTarget();
+                    }
+                }
+            }
+
+            // 4) مرحلة الاشتباك والتوقف النسبي أمام الهدف (تحويم تكتيكي)
+            else if (gameState === 'ENGAGING') {
+                const hoverY = 20 + Math.sin(elapsed * 2.5) * 0.9;
+                const hoverX = Math.cos(elapsed * 1.6) * 3.5;
+                jetPos.x = THREE.MathUtils.lerp(jetPos.x, hoverX, 2 * dt);
+                jetPos.y = THREE.MathUtils.lerp(jetPos.y, hoverY, 2 * dt);
+                jetPos.z -= 2.2 * dt; // حركة بطيئة جداً أثناء الاشتباك
+
+                fighterJet.position.copy(jetPos);
+                fighterJet.rotation.z = THREE.MathUtils.lerp(fighterJet.rotation.z, Math.sin(elapsed * 1.6) * 0.15, 3 * dt);
+                fighterJet.rotation.x = THREE.MathUtils.lerp(fighterJet.rotation.x, -0.05, 3 * dt);
+            }
+
+            // 5) مرحلة العودة السريعة إلى الوطن عبر الحلقة الخضراء
+            else if (gameState === 'RETURNING') {
+                // التفاف سريع وتوجه مباشر نحو مركز الحلقة الخضراء
+                jetPos.x = THREE.MathUtils.lerp(jetPos.x, 0, 4 * dt);
+                jetPos.y = THREE.MathUtils.lerp(jetPos.y, 26, 4 * dt);
+                jetPos.z -= 95 * dt;
+
+                fighterJet.position.copy(jetPos);
+                fighterJet.rotation.z = Math.sin(elapsed * 8) * 0.4; // لفة احتفالية
+                fighterJet.rotation.x = 0.08;
+
+                // عبور الحلقة الخضراء -> الفوز!
+                if (jetPos.z <= homePortal.position.z + 4) {
+                    spawnExplosion(homePortal.position.clone(), 1.2);
+                    finishGame(true);
+                }
+            }
+
+            // 6) مرحلة سقوط الطائرة عند نفاد القلوب الثلاثة
+            else if (gameState === 'CRASHING') {
+                stateTimer += dt;
+                jetPos.y -= 16 * dt;
+                jetPos.z -= 22 * dt;
+                fighterJet.position.copy(jetPos);
+                fighterJet.rotation.z += 5.5 * dt;
+                fighterJet.rotation.x -= 1.2 * dt;
+                spawnSmokeParticle(jetPos, 0x1f2937, 0.9, 0.7);
+
+                if (jetPos.y <= 1.2 || stateTimer > 2.2) {
+                    sound.playExplosion(true);
+                    spawnExplosion(jetPos, 2.0);
+                    finishGame(false);
+                }
+            }
+
+            // تحديث منظومات الدفاع الجوي (دوران الرادار وإطلاق النيران المضادة الحمراء)
+            targets.forEach((t, idx) => {
+                if (t.destroyed) return;
+                if (t.radarDish) t.radarDish.rotation.y += 2.5 * dt;
+
+                // إطلاق نيران مضادة حمراء عندما تكون الطائرة في مدى المنظومة
+                const dist = Math.abs(jetPos.z - t.group.position.z);
+                if (dist < 220 && (gameState === 'FLYING' || gameState === 'ENGAGING')) {
+                    t.fireCooldown -= dt;
+                    if (t.fireCooldown <= 0) {
+                        fireEnemyAntiAircraft(t);
+                        t.fireCooldown = (idx === currentTargetIdx) ? 0.85 : 1.7;
+                    }
+                }
+            });
+
+            // دوران الحلقة الخضراء
+            if (homePortal.visible) {
+                portalRing.rotation.z += 2.2 * dt;
+            }
+
+            // تحديث الصواريخ الموجهة ودخانها الكثيف
+            for (let i = activeMissiles.length - 1; i >= 0; i--) {
+                const m = activeMissiles[i];
+                const dir = m.targetPos.clone().sub(m.mesh.position);
+                const dist = dir.length();
+                if (dist < 4.5) {
+                    scene.remove(m.mesh);
+                    activeMissiles.splice(i, 1);
+                    if (m.onHit) m.onHit();
+                } else {
+                    dir.normalize();
+                    m.mesh.position.addScaledVector(dir, m.speed * dt);
+                    m.mesh.lookAt(m.targetPos);
+                    spawnSmokeParticle(m.mesh.position, 0xffffff, 0.55, 0.75);
+                }
+            }
+
+            // تحديث رصاص بندقية البطلة
+            for (let i = rifleBullets.length - 1; i >= 0; i--) {
+                const b = rifleBullets[i];
+                b.mesh.position.addScaledVector(b.vel, dt);
+                b.life -= dt;
+                if (b.life <= 0) {
+                    scene.remove(b.mesh);
+                    rifleBullets.splice(i, 1);
+                }
+            }
+
+            // تحديث نيران الدفاع الجوي الحمراء للعدو
+            for (let i = enemyFlakShots.length - 1; i >= 0; i--) {
+                const s = enemyFlakShots[i];
+                s.mesh.position.addScaledVector(s.vel, dt);
+                s.life -= dt;
+                if (s.life <= 0) {
+                    scene.remove(s.mesh);
+                    enemyFlakShots.splice(i, 1);
+                }
+            }
+
+            // تحديث جزيئات الدخان والانفجارات
+            for (let i = activeParticles.length - 1; i >= 0; i--) {
+                const p = activeParticles[i];
+                p.mesh.position.addScaledVector(p.vel, dt);
+                p.life -= dt;
+                const ratio = Math.max(0, p.life / p.maxLife);
+                p.mesh.material.opacity = ratio;
+                p.mesh.scale.addScalar(p.grow * dt);
+                if (p.life <= 0) {
+                    scene.remove(p.mesh);
+                    activeParticles.splice(i, 1);
+                }
+            }
+
+            // وهج محرك الطائرة النفاث
+            if (fighterJet.userData.afterburner) {
+                fighterJet.userData.afterburner.scale.z = 0.8 + Math.random() * 0.5;
+            }
+
+            // تحديث الكاميرا (كاميرا سينمائية أثناء الصعود، ثم مطاردة أو قمرة القيادة)
+            if (gameState === 'START') {
+                camera.position.set(Math.sin(elapsed * 0.4) * 11, 5.5, 34);
+                camera.lookAt(-1.5, 1.5, 24.5);
+            } else if (gameState === 'BOARDING') {
+                camera.position.lerp(new THREE.Vector3(-6.5, 3.6, 28.5), 4 * dt);
+                camera.lookAt(heroinePilot.position.x, 1.5, 24.5);
+            } else if (cameraMode === 'COCKPIT') {
+                // زاوية قمرة القيادة تُظهر البطلة بخوذتها وذيل الحصان وبندقيتها
+                const cockpitCamPos = fighterJet.position.clone().add(new THREE.Vector3(1.1, 1.85, 2.2));
+                camera.position.lerp(cockpitCamPos, 10 * dt);
+                const lookTarget = fighterJet.position.clone().add(new THREE.Vector3(0, 0.8, -18));
+                camera.lookAt(lookTarget);
+            } else {
+                // كاميرا المطاردة الديناميكية
+                const chaseOffset = (gameState === 'ENGAGING')
+                    ? new THREE.Vector3(5.5, 4.2, 13.5)
+                    : new THREE.Vector3(0, 4.5, 14.5);
+                const desiredCam = fighterJet.position.clone().add(chaseOffset);
+                camera.position.lerp(desiredCam, 7 * dt);
+                const lookAhead = fighterJet.position.clone().add(new THREE.Vector3(0, -1.5, -26));
+                camera.lookAt(lookAhead);
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        // استجابة الشاشة لتغيير الحجم
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        window.onload = function() {
+            animate();
+        };
+    </script>
+</body>
+</html>
